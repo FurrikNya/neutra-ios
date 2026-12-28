@@ -233,11 +233,12 @@ final class NeutraViewModel: ObservableObject {
             }
 
             while !Task.isCancelled {
-                let ch: Character?
-                if !self.receiveBuffer.isEmpty {
-                    ch = self.receiveBuffer.removeFirst()
-                } else {
-                    ch = nil
+                let ch: Character? = await MainActor.run {
+                    if !self.receiveBuffer.isEmpty {
+                        return self.receiveBuffer.removeFirst()
+                    } else {
+                        return nil
+                    }
                 }
 
                 if let ch {
