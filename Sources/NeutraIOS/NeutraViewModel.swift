@@ -32,6 +32,46 @@ enum ChatStatus {
     case online, thinking, typing
 }
 
+final class StreamState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _done = false
+    private var _continuation: CheckedContinuation<Void, Never>?
+
+    var done: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _done }
+        set { lock.lock(); _done = newValue; lock.unlock() }
+    }
+
+    func waitDone() async {
+        await withCheckedContinuation { cont in
+            lock.lock()
+            if _done {
+                lock.unlock()
+                cont.resume()
+            } else {
+                _continuation = cont
+                lock.unlock()
+            }
+        }
+    }
+
+    func complete() {
+        lock.lock()
+        _done = true
+        let cont = _continuation
+        _continuation = nil
+        lock.unlock()
+        cont?.resume()
+    }
+
+    func reset() {
+        lock.lock()
+        _done = false
+        _continuation = nil
+        lock.unlock()
+    }
+}
+
 @MainActor
 final class NeutraViewModel: ObservableObject {
     @Published var sessions: [ChatSession] = []
@@ -43,8 +83,7 @@ final class NeutraViewModel: ObservableObject {
     private var streamTask: Task<Void, Never>?
     private var typingTask: Task<Void, Never>?
     private var receiveBuffer: [Character] = []
-    private var streamDone = false
-    private var streamDoneContinuation: CheckedContinuation<Void, Never>?
+    private let streamState = StreamState()
 
     private let prefsKey = "neutra_sessions_v1"
 
@@ -132,7 +171,7 @@ final class NeutraViewModel: ObservableObject {
         }
 
         receiveBuffer.removeAll()
-        streamDone = false
+        streamState.reset()
         status = .thinking
 
         streamTask = Task { [weak self] in
@@ -149,8 +188,7 @@ final class NeutraViewModel: ObservableObject {
                 }
             } catch {
                 await MainActor.run {
-                    self.streamDone = true
-                    self.resumeDone()
+                    self.streamState.complete()
                     self.typingTask?.cancel()
                     if let idx = self.sessions.firstIndex(where: { $0.id == sid }),
                        let mIdx = self.sessions[idx].messages.indices.last,
@@ -165,8 +203,7 @@ final class NeutraViewModel: ObservableObject {
                 }
             }
             await MainActor.run {
-                self.streamDone = true
-                self.resumeDone()
+                self.streamState.complete()
             }
             await self.typingTask?.value
             await MainActor.run {
@@ -178,13 +215,9 @@ final class NeutraViewModel: ObservableObject {
         }
     }
 
-    private func resumeDone() {
-        streamDoneContinuation?.resume()
-        streamDoneContinuation = nil
-    }
-
     private func startTypingTimer(sessionId: UUID) {
         typingTask?.cancel()
+        let state = streamState
         typingTask = Task { [weak self] in
             guard let self else { return }
 
@@ -193,13 +226,7 @@ final class NeutraViewModel: ObservableObject {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                 }
                 group.addTask {
-                    await withCheckedContinuation { cont in
-                        if self.streamDone {
-                            cont.resume()
-                        } else {
-                            self.streamDoneContinuation = cont
-                        }
-                    }
+                    await state.waitDone()
                 }
                 await group.next()
                 group.cancelAll()
@@ -223,7 +250,7 @@ final class NeutraViewModel: ObservableObject {
                     }
                     try? await Task.sleep(nanoseconds: 50_000_000)
                 } else {
-                    if self.streamDone { break }
+                    if state.done { break }
                     try? await Task.sleep(nanoseconds: 50_000_000)
                 }
             }
@@ -235,8 +262,7 @@ final class NeutraViewModel: ObservableObject {
         typingTask?.cancel()
         streamTask = nil
         typingTask = nil
-        resumeDone()
-        streamDone = true
+        streamState.complete()
         status = .online
         save()
     }
