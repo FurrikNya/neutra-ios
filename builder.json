@@ -1,0 +1,18 @@
+{
+  "project": "NeutraIOS",
+  "platform": "ios",
+  "github": {
+    "owner": "FurrikNya",
+    "repo": "neutra-ios"
+  },
+  "provider": "github",
+  "codemagic": {},
+  "bitrise": {},
+  "ios": {},
+  "flutter": {
+    "watch": {}
+  },
+  "reactNative": {},
+  "kmp": {},
+  "mobai": {}
+}
