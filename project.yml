@@ -1,0 +1,17 @@
+name: NeutraIOS
+options:
+  bundleIdPrefix: com.furriknya
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  NeutraIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/NeutraIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.furriknya.neutraios
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_VERSION: "5.9"
